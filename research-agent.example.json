@@ -1,0 +1,219 @@
+{
+  "name": "research-agent",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "a1000000-0000-0000-0000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        240,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://YOUR_PROJECT.supabase.co/rest/v1/competitors?active=eq.true&select=*",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_SECRET_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_SECRET_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "a1000000-0000-0000-0000-000000000002",
+      "name": "Get Competitors",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        460,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "options": {}
+      },
+      "id": "a1000000-0000-0000-0000-000000000003",
+      "name": "Loop Competitors",
+      "type": "n8n-nodes-base.splitInBatches",
+      "typeVersion": 3,
+      "position": [
+        680,
+        300
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.tavily.com/search",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={\n  \"api_key\": \"YOUR_TAVILY_API_KEY\",\n  \"query\": \"\\\"{{ $json.name }}\\\" facturación electrónica software contable pricing lanzamiento producto novedades\",\n  \"search_depth\": \"advanced\",\n  \"max_results\": 15,\n  \"include_raw_content\": false,\n  \"include_answer\": false,\n  \"topic\": \"news\",\n  \"days\": 180\n}",
+        "options": {}
+      },
+      "id": "a1000000-0000-0000-0000-000000000004",
+      "name": "Tavily Search",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        900,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Normaliza resultados de Tavily y filtra ruido antes de guardar.\n// Filtro de relevancia: descarta items que no mencionan al competidor + keyword del sector.\n// Esto ahorra tokens del LLM downstream y reduce errores de clasificación.\n\nconst competitor = $('Loop Competitors').item.json;\nconst response = $input.first().json;\nconst results = response.results || [];\n\nconst competitorName = (competitor.name || '').toLowerCase();\nconst competitorDomain = (competitor.domain || '').toLowerCase().replace('www.', '');\n\n// Keywords del sector contable/fintech LATAM\nconst sectorKeywords = [\n  'facturación', 'facturacion', 'factura',\n  'contable', 'contabilidad', 'contador',\n  'erp', 'pyme', 'pymes',\n  'fintech', 'tributari', 'impuesto',\n  'dian', 'sat', 'sii', 'sunat', 'cfdi',\n  'nómina', 'nomina',\n  'software', 'plataforma', 'saas',\n  'pricing', 'precio', 'plan',\n  'lanzamiento', 'producto', 'feature'\n];\n\nfunction parseDate(d) {\n  if (!d) return null;\n  try {\n    const parsed = new Date(d);\n    return isNaN(parsed.getTime()) ? null : parsed.toISOString();\n  } catch (e) { return null; }\n}\n\nfunction getSource(url) {\n  try { return new URL(url).hostname.replace('www.', ''); }\n  catch (e) { return ''; }\n}\n\nfunction isRelevant(title, snippet, source) {\n  const text = ((title || '') + ' ' + (snippet || '')).toLowerCase();\n  // Regla 1: si la fuente es el dominio propio del competidor, siempre keep\n  if (competitorDomain && source && source.indexOf(competitorDomain) >= 0) {\n    return true;\n  }\n  // Regla 2: el texto debe mencionar al competidor por nombre\n  if (text.indexOf(competitorName) < 0) return false;\n  // Regla 3: y al menos una keyword del sector contable\n  const hasSectorKeyword = sectorKeywords.some(k => text.indexOf(k) >= 0);\n  return hasSectorKeyword;\n}\n\nconst total = results.length;\nconst filtered = [];\n\nfor (const r of results) {\n  const source = getSource(r.url);\n  if (!isRelevant(r.title, r.content, source)) continue;\n  filtered.push({\n    json: {\n      competitor_id: competitor.id,\n      title: (r.title || '').substring(0, 500),\n      url: r.url,\n      source: source,\n      snippet: (r.content || '').substring(0, 1500),\n      published_at: parseDate(r.published_date),\n      status: 'pending'\n    }\n  });\n}\n\nconsole.log(`[${competitor.name}] Tavily devolvió ${total} resultados, ${filtered.length} pasaron el filtro de relevancia`);\n\nreturn filtered;"
+      },
+      "id": "a1000000-0000-0000-0000-000000000005",
+      "name": "Normalize Items",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1120,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://YOUR_PROJECT.supabase.co/rest/v1/news",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_SECRET_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_SECRET_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "resolution=ignore-duplicates,return=minimal"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify($json) }}",
+        "options": {
+          "response": {
+            "response": {
+              "neverError": true
+            }
+          }
+        }
+      },
+      "id": "a1000000-0000-0000-0000-000000000006",
+      "name": "Insert News",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1340,
+        400
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Get Competitors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Competitors": {
+      "main": [
+        [
+          {
+            "node": "Loop Competitors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Loop Competitors": {
+      "main": [
+        [],
+        [
+          {
+            "node": "Tavily Search",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Tavily Search": {
+      "main": [
+        [
+          {
+            "node": "Normalize Items",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Normalize Items": {
+      "main": [
+        [
+          {
+            "node": "Insert News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert News": {
+      "main": [
+        [
+          {
+            "node": "Loop Competitors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {},
+  "id": "research-agent",
+  "tags": []
+}

@@ -1,0 +1,299 @@
+{
+  "name": "weekly-brief",
+  "nodes": [
+    {
+      "parameters": {},
+      "id": "c3000000-0000-0000-0000-000000000001",
+      "name": "Manual Trigger",
+      "type": "n8n-nodes-base.manualTrigger",
+      "typeVersion": 1,
+      "position": [
+        200,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Calcula el rango de la última semana (últimos 7 días).\nconst now = new Date();\nconst weekStart = new Date(now);\nweekStart.setDate(now.getDate() - 7);\nreturn [{\n  json: {\n    week_start: weekStart.toISOString().split('T')[0],\n    week_end: now.toISOString().split('T')[0],\n    week_start_iso: weekStart.toISOString()\n  }\n}];"
+      },
+      "id": "c3000000-0000-0000-0000-000000000002",
+      "name": "Compute Week Range",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        420,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://YOUR_PROJECT.supabase.co/rest/v1/news?processed_at=gte.{{ $json.week_start_iso }}&is_duplicate=eq.false&relevance_score=gte.50&select=id,title,url,source,snippet,category,relevance_score,insight,competitor_id&order=relevance_score.desc&limit=50",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_SECRET_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_SECRET_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c3000000-0000-0000-0000-000000000003",
+      "name": "Get Week News",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        640,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "GET",
+        "url": "=https://YOUR_PROJECT.supabase.co/rest/v1/competitors?select=id,name",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_SECRET_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_SECRET_KEY"
+            }
+          ]
+        },
+        "options": {}
+      },
+      "id": "c3000000-0000-0000-0000-000000000004",
+      "name": "Get Competitors",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        860,
+        400
+      ],
+      "executeOnce": true
+    },
+    {
+      "parameters": {
+        "jsCode": "// Construye el prompt para que el LLM redacte el brief semanal en markdown.\nconst news = $('Get Week News').all().map(i => i.json);\nconst competitors = $('Get Competitors').all().map(i => i.json);\nconst week = $('Compute Week Range').first().json;\n\nconst compMap = Object.fromEntries(competitors.map(c => [c.id, c.name]));\nconst enriched = news.map(n => ({\n  ...n,\n  competitor: compMap[n.competitor_id] || 'Desconocido'\n}));\n\nif (enriched.length === 0) {\n  return [{ json: { skip: true, message: 'No news to brief this week', week_start: week.week_start, week_end: week.week_end } }];\n}\n\nconst systemPrompt = `Eres analista de Competitive Intelligence en Alegra. Redactas el brief semanal para el CEO. Tu estilo es ejecutivo, directo, sin relleno: el CEO tiene 5 minutos para leerlo. Escribes en español neutro LATAM. Nunca inventas datos.`;\n\nconst userPrompt = `Redacta el brief semanal con las noticias siguientes (todas con relevance_score >= 50, sin duplicados).\n\nPeríodo: del ${week.week_start} al ${week.week_end}\n\nEstructura EXACTA en markdown:\n\n# Brief Competitive Intelligence — Semana del ${week.week_start} al ${week.week_end}\n\n## TL;DR\n(Exactamente 3 bullets. Lo más importante de la semana, una frase cada uno.)\n\n## Movimientos por categoría\n\n### Producto\n### Pricing\n### GTM & Partnerships\n### Expansión\n### Personas y otros\n\nPara cada item: - **[Competidor]** Título corto — insight ejecutivo en 1 frase ([fuente](URL))\nOrdena dentro de cada categoría por relevance_score descendente.\nSi una categoría no tiene items: \"Sin movimientos relevantes esta semana.\"\n\n## Lo que hay que vigilar la próxima semana\n(2-3 bullets con hipótesis o señales débiles a monitorear.)\n\nREGLAS: máximo 800 palabras, tono ejecutivo NO marketinero, sin \"emocionante/increíble/revolucionario\". Devuelve SOLO el markdown.\n\nNOTICIAS:\n${JSON.stringify(enriched, null, 2)}`;\n\nreturn [{\n  json: {\n    model: 'gpt-4o-mini',\n    temperature: 0.4,\n    messages: [\n      { role: 'system', content: systemPrompt },\n      { role: 'user', content: userPrompt }\n    ],\n    _week_start: week.week_start,\n    _week_end: week.week_end,\n    _news_count: enriched.length\n  }\n}];"
+      },
+      "id": "c3000000-0000-0000-0000-000000000005",
+      "name": "Build Brief Prompt",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1080,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "https://api.openai.com/v1/chat/completions",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_OPENAI_API_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({model: $json.model, temperature: $json.temperature, messages: $json.messages}) }}",
+        "options": {}
+      },
+      "id": "c3000000-0000-0000-0000-000000000006",
+      "name": "OpenAI Brief",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1300,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "jsCode": "// Pegar este código completo en el nodo \"Parse Brief\" del workflow weekly-brief\n// Modo: Run Once for All Items (default)\n\nconst openaiResp = $input.first().json;\nconst meta = $('Build Brief Prompt').first().json;\nconst markdown = (openaiResp.choices && openaiResp.choices[0] && openaiResp.choices[0].message && openaiResp.choices[0].message.content) || '';\n\nfunction parseMarkdown(md) {\n  const lines = md.split('\\n');\n  const struct = { title: '', tldr: [], categories: [], watch: [] };\n  let mode = null;\n  let currentCat = null;\n\n  for (const raw of lines) {\n    const line = raw.trim();\n    if (!line) continue;\n\n    if (line.indexOf('# ') === 0) {\n      struct.title = line.substring(2);\n    } else if (line.indexOf('## ') === 0) {\n      const h = line.substring(3).toLowerCase();\n      if (h.indexOf('tl;dr') >= 0 || h.indexOf('tldr') >= 0) mode = 'tldr';\n      else if (h.indexOf('vigilar') >= 0 || h.indexOf('proxima') >= 0 || h.indexOf('xima') >= 0) mode = 'watch';\n      else mode = 'cats';\n    } else if (line.indexOf('### ') === 0) {\n      currentCat = { name: line.substring(4), items: [] };\n      struct.categories.push(currentCat);\n    } else if (line.indexOf('- ') === 0) {\n      const item = line.substring(2);\n      if (mode === 'tldr') struct.tldr.push(item);\n      else if (mode === 'watch') struct.watch.push(item);\n      else if (mode === 'cats' && currentCat) currentCat.items.push(item);\n    }\n  }\n  return struct;\n}\n\nfunction fmtInline(s) {\n  return s\n    .replace(/\\*\\*(.+?)\\*\\*/g, '<strong style=\"color:#0f172a;font-weight:600\">$1</strong>')\n    .replace(/\\[(.+?)\\]\\((.+?)\\)/g, '<a href=\"$2\" style=\"color:#0d9488;text-decoration:none;border-bottom:1px solid #99f6e4\">$1</a>');\n}\n\nfunction catIcon(name) {\n  const n = name.toLowerCase();\n  if (n.indexOf('producto') >= 0) return '&#9670;';\n  if (n.indexOf('pricing') >= 0) return '$';\n  if (n.indexOf('gtm') >= 0 || n.indexOf('partnership') >= 0) return '&#8599;';\n  if (n.indexOf('expansi') >= 0) return '&#9673;';\n  if (n.indexOf('persona') >= 0) return '&#9680;';\n  return '&bull;';\n}\n\nfunction renderHtml(s, weekStart, weekEnd, newsCount) {\n  let tldrHtml = '';\n  for (const t of s.tldr) {\n    tldrHtml += '<tr><td style=\"padding:6px 0;color:#0f172a;font-size:15px;line-height:1.55\"><span style=\"color:#0d9488;font-weight:700;margin-right:8px\">&#9656;</span>' + fmtInline(t) + '</td></tr>';\n  }\n\n  let catsHtml = '';\n  for (const cat of s.categories) {\n    let itemsHtml = '';\n    const isEmpty = cat.items.length === 0 || (cat.items.length === 1 && cat.items[0].toLowerCase().indexOf('sin movimientos') >= 0);\n    if (isEmpty) {\n      itemsHtml = '<tr><td style=\"padding:8px 0 16px;color:#94a3b8;font-size:13px;font-style:italic\">Sin movimientos relevantes esta semana.</td></tr>';\n    } else {\n      for (const it of cat.items) {\n        itemsHtml += '<tr><td style=\"padding:10px 0;border-bottom:1px solid #f1f5f9\"><table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\"><tr><td valign=\"top\" width=\"20\" style=\"color:#0d9488;font-size:14px;font-weight:700;padding-top:2px\">&rsaquo;</td><td style=\"color:#334155;font-size:14px;line-height:1.6\">' + fmtInline(it) + '</td></tr></table></td></tr>';\n      }\n    }\n\n    catsHtml += '<tr><td style=\"padding:24px 0 8px\"><table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\"><tr><td style=\"border-left:3px solid #0d9488;padding-left:12px\"><div style=\"color:#0f172a;font-size:13px;font-weight:700;text-transform:uppercase;letter-spacing:1.2px\"><span style=\"color:#0d9488;margin-right:8px\">' + catIcon(cat.name) + '</span>' + cat.name + '</div></td></tr></table></td></tr>';\n    catsHtml += '<tr><td><table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">' + itemsHtml + '</table></td></tr>';\n  }\n\n  let watchHtml = '';\n  for (const w of s.watch) {\n    watchHtml += '<tr><td style=\"padding:8px 0;color:#475569;font-size:14px;line-height:1.55\"><span style=\"color:#f59e0b;margin-right:8px\">&#9873;</span>' + fmtInline(w) + '</td></tr>';\n  }\n\n  const html =\n    '<!DOCTYPE html><html><head><meta charset=\"utf-8\"><meta name=\"viewport\" content=\"width=device-width,initial-scale=1\"></head>' +\n    '<body style=\"margin:0;padding:0;background:#f8fafc;font-family:-apple-system,BlinkMacSystemFont,Segoe UI,Helvetica,Arial,sans-serif\">' +\n    '<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#f8fafc;padding:32px 16px\">' +\n    '<tr><td align=\"center\">' +\n    '<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"640\" style=\"max-width:640px;background:#ffffff;border-radius:12px;overflow:hidden;box-shadow:0 1px 3px rgba(15,23,42,0.08)\">' +\n\n    '<tr><td style=\"background:#0d9488;padding:32px 40px\">' +\n    '<div style=\"color:#99f6e4;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:2px;margin-bottom:8px\">Competitive Intelligence &middot; Alegra</div>' +\n    '<div style=\"color:#ffffff;font-size:24px;font-weight:700;line-height:1.3\">Brief Semanal</div>' +\n    '<div style=\"color:#ccfbf1;font-size:14px;margin-top:6px\">' + weekStart + ' &rarr; ' + weekEnd + '</div>' +\n    '</td></tr>' +\n\n    '<tr><td style=\"padding:32px 40px 8px\">' +\n    '<div style=\"color:#0f172a;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:16px\">Resumen ejecutivo</div>' +\n    '<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#f0fdfa;border-left:4px solid #0d9488;border-radius:6px\">' +\n    '<tr><td style=\"padding:18px 22px\"><table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">' + tldrHtml + '</table></td></tr>' +\n    '</table>' +\n    '</td></tr>' +\n\n    '<tr><td style=\"padding:24px 40px 8px\">' +\n    '<div style=\"color:#0f172a;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:8px\">Movimientos por categoria</div>' +\n    '<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">' + catsHtml + '</table>' +\n    '</td></tr>' +\n\n    '<tr><td style=\"padding:32px 40px 8px\">' +\n    '<div style=\"color:#0f172a;font-size:11px;font-weight:700;text-transform:uppercase;letter-spacing:1.5px;margin-bottom:12px\">Para vigilar la proxima semana</div>' +\n    '<table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\" style=\"background:#fffbeb;border-left:4px solid #f59e0b;border-radius:6px\">' +\n    '<tr><td style=\"padding:14px 22px\"><table cellpadding=\"0\" cellspacing=\"0\" border=\"0\" width=\"100%\">' + watchHtml + '</table></td></tr>' +\n    '</table>' +\n    '</td></tr>' +\n\n    '<tr><td style=\"padding:32px 40px;border-top:1px solid #f1f5f9\">' +\n    '<div style=\"color:#94a3b8;font-size:12px;line-height:1.6\"><strong style=\"color:#475569\">' + newsCount + '</strong> noticias analizadas &middot; <strong style=\"color:#475569\">' + s.categories.length + '</strong> categorias &middot; generado por agente CI automatizado</div>' +\n    '<div style=\"padding-top:8px;color:#cbd5e1;font-size:11px\">Alegra &middot; Competitive Intelligence &middot; ' + weekEnd + '</div>' +\n    '</td></tr>' +\n\n    '</table></td></tr></table></body></html>';\n\n  return html;\n}\n\nconst parsed = parseMarkdown(markdown);\nconst html = renderHtml(parsed, meta._week_start, meta._week_end, meta._news_count);\n\nreturn [{\n  json: {\n    week_start: meta._week_start,\n    week_end: meta._week_end,\n    markdown: markdown,\n    html: html,\n    news_count: meta._news_count,\n    sent_to: 'pendiente-configurar-gmail'\n  }\n}];\n"
+      },
+      "id": "c3000000-0000-0000-0000-000000000007",
+      "name": "Parse Brief",
+      "type": "n8n-nodes-base.code",
+      "typeVersion": 2,
+      "position": [
+        1520,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "method": "POST",
+        "url": "=https://YOUR_PROJECT.supabase.co/rest/v1/briefs",
+        "sendHeaders": true,
+        "headerParameters": {
+          "parameters": [
+            {
+              "name": "apikey",
+              "value": "YOUR_SUPABASE_SECRET_KEY"
+            },
+            {
+              "name": "Authorization",
+              "value": "Bearer YOUR_SUPABASE_SECRET_KEY"
+            },
+            {
+              "name": "Content-Type",
+              "value": "application/json"
+            },
+            {
+              "name": "Prefer",
+              "value": "return=representation"
+            }
+          ]
+        },
+        "sendBody": true,
+        "specifyBody": "json",
+        "jsonBody": "={{ JSON.stringify({week_start: $json.week_start, week_end: $json.week_end, markdown: $json.markdown, html: $json.html, news_count: $json.news_count, sent_to: $json.sent_to, sent_at: new Date().toISOString()}) }}",
+        "options": {}
+      },
+      "id": "c3000000-0000-0000-0000-000000000008",
+      "name": "Insert Brief",
+      "type": "n8n-nodes-base.httpRequest",
+      "typeVersion": 4.1,
+      "position": [
+        1740,
+        400
+      ]
+    },
+    {
+      "parameters": {
+        "sendTo": "YOUR_EMAIL@example.com",
+        "subject": "={{ 'Brief CI — Semana ' + $('Parse Brief').item.json.week_start + ' a ' + $('Parse Brief').item.json.week_end }}",
+        "emailType": "html",
+        "message": "={{ $('Parse Brief').item.json.html }}",
+        "options": {
+          "appendAttribution": false
+        }
+      },
+      "id": "c3000000-0000-0000-0000-000000000009",
+      "name": "Send Gmail",
+      "type": "n8n-nodes-base.gmail",
+      "typeVersion": 2.1,
+      "position": [
+        1960,
+        400
+      ]
+    }
+  ],
+  "connections": {
+    "Manual Trigger": {
+      "main": [
+        [
+          {
+            "node": "Compute Week Range",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Compute Week Range": {
+      "main": [
+        [
+          {
+            "node": "Get Week News",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Week News": {
+      "main": [
+        [
+          {
+            "node": "Get Competitors",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Get Competitors": {
+      "main": [
+        [
+          {
+            "node": "Build Brief Prompt",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Build Brief Prompt": {
+      "main": [
+        [
+          {
+            "node": "OpenAI Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "OpenAI Brief": {
+      "main": [
+        [
+          {
+            "node": "Parse Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Parse Brief": {
+      "main": [
+        [
+          {
+            "node": "Insert Brief",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    },
+    "Insert Brief": {
+      "main": [
+        [
+          {
+            "node": "Send Gmail",
+            "type": "main",
+            "index": 0
+          }
+        ]
+      ]
+    }
+  },
+  "active": false,
+  "settings": {
+    "executionOrder": "v1"
+  },
+  "versionId": "1",
+  "meta": {},
+  "id": "weekly-brief",
+  "tags": []
+}
