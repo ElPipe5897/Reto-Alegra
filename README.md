@@ -51,7 +51,7 @@ Mi estimación, desglosada por subtarea del Analista de CI:
 
 **Total ponderado: ~72% del tiempo del rol queda automatizado**, liberando al analista para que dedique el 28% restante a lo que realmente mueve la aguja: análisis estratégico y conversación con stakeholders.
 
-> Esta es una estimación honesta. Decidí no inflar el número diciendo "100% automatizable": un buen ingeniero de automatizaciones debe **saber dónde parar** para que la automatización potencie al humano, no lo reemplace.
+> Esta es una estimación honesta. Decidí no inflar el número diciendo "100% automatizable".
 
 ---
 
