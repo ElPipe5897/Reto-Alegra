@@ -304,18 +304,6 @@ Cada caso requiere ajustar las queries, los prompts y el destino, pero **la arqu
 
 ---
 
-## Próximos pasos si esto fuera a producción
-
-- Mover API keys a credenciales de n8n (no hardcoded)
-- Schedule trigger semanal en research-agent (cron)
-- Reemplazar Tavily por una mezcla de fuentes (RSS de blogs oficiales + scraping ligero) para ganar precisión en LATAM
-- Agregar tabla `runs` con observabilidad (cuántas noticias procesadas, errores, costo de tokens por ejecución)
-- Permitir que cada equipo configure su propia rúbrica de scoring desde Supabase
-- Auth en el dashboard (Supabase Auth con magic link)
-- Slack como canal alternativo a Gmail según preferencia del consumidor
-
----
-
 ## Autor
 
 **Iván Felipe Pinzón Moreno**
