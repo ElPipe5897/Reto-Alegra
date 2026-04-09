@@ -298,8 +298,7 @@ Cada caso requiere ajustar las queries, los prompts y el destino, pero **la arqu
 
 ## Links
 
-- 🌐 **Dashboard live:** _(pendiente — botón Publish en Lovable)_
-- 🎥 **Video demo (5 min):** _(pendiente)_
+- 🌐 **Dashboard live:** https://alegra-insight-hub.lovable.app/
 - 💾 **Repo:** este mismo
 
 ---
